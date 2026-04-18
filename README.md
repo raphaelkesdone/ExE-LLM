@@ -55,7 +55,12 @@ pip install -r requirements.txt
 
 All eight dynamic text-attributed graphs provided by [DTGB](https://github.com/zjs123/DTGB/tree/main) can be downloaded from [here](https://drive.google.com/drive/folders/1QFxHIjusLOFma30gF59_hcB19Ix3QZtk?usp=sharing).
 
-![image-20260418183505562](C:\Users\HP\AppData\Roaming\Typora\typora-user-images\image-20260418183505562.png)
+| Dataset    | #Entity | #Relation | Train     | Vaild   | Test    |
+| ---------- | ------- | --------- | --------- | ------- | ------- |
+| ICEWS14    | 12,498  | 260       | 323,895   | -       | 341,409 |
+| ICEWS05-15 | 10,094  | 251       | 368,868   | 46,302  | 46,159  |
+| ICEWS1819  | 31,796  | 266       | 770,050   | 165,011 | 165,010 |
+| GDELT      | 7,691   | 240       | 1,734,399 | 238,765 | 305341  |
 
 Each graph is preserved through three files.
 
