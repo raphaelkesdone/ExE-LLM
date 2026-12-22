@@ -26,6 +26,8 @@ ExE-LLM/
 ├── core/
 │   ├── recall.py            # Multi-path retrieval (Temporal, Structural, Semantic)
 │   └── scoring.py           # Heuristic scoring and Random Projection Module
+├── sales_intent/            # Supervised intent and discrete-time survival models
+├── explainability/          # Evidence-linked prediction and horizon explanations
 ├── utils/
 │   ├── dynamic_few_shot.py  # Test-time example generation
 │   └── realtime_plotter.py  # Performance visualization
@@ -131,6 +133,102 @@ python main_node_retrieval.py \
 | `--use_dst_modeling`      | Enable destination-side modeling for bi-directional reasoning. |
 | `--p_std_factor`          | Threshold factor for adaptive positive sample purification.  |
 | `--neg_sampling_strategy` | Choose from `global`, `hard_positive`, `ambiguous`, or `recall_pool`. |
+
+------
+
+## Explainable sales-intelligence extension
+
+The `sales_intent` and `explainability` packages add a separate supervised layer
+on top of ExE-LLM's graph retrieval:
+
+- `extract_temporal_features` creates recency, activity, and explicitly
+  categorized pricing/demo/webinar/sales interaction features.
+- `IntentPredictor` fits a binary logistic model. It can optionally calibrate
+  probabilities on a separate held-out calibration set.
+- `PurchaseHorizonPredictor` fits a discrete-time logistic survival model and
+  handles right-censored accounts without treating an incomplete interval as a
+  non-purchase.
+- `EvidenceExtractor` preserves source event IDs. `PredictionExplainer` and
+  `HorizonExplainer` return deterministic explanations that cite those IDs.
+  Model contributions are reported on the log-odds scale, not as percentages.
+
+The input contract is an `InteractionEvent` per source record, with a stable
+`event_id`, timestamp, explicit `event_type`, and optional source text/entity
+IDs. For example:
+
+```python
+from datetime import datetime, timezone
+
+from explainability import (
+    EvidenceExtractor,
+    HorizonExplainer,
+    PredictionExplainer,
+)
+from sales_intent import (
+    InteractionEvent,
+    IntentPredictor,
+    PurchaseHorizonPredictor,
+    extract_temporal_features,
+)
+
+events = [
+    InteractionEvent(
+        event_id="crm-evt-123",
+        timestamp=datetime(2026, 12, 20, tzinfo=timezone.utc),
+        event_type="pricing_visit",
+        text="Visited the pricing page",
+    ),
+]
+feature_set = extract_temporal_features(events, datetime.now(timezone.utc))
+evidence = EvidenceExtractor().extract(events, feature_set)
+
+# Fit on historical account-level features and binary purchase outcomes first.
+# Calibration data must be held out from model fitting.
+intent_model = IntentPredictor().fit(
+    train_features,
+    train_outcomes,
+    calibration_features=validation_features,
+    calibration_outcomes=validation_outcomes,
+)
+probability = intent_model.predict_probability([feature_set.values])[0]
+explanation = PredictionExplainer().explain(
+    evidence, intent_model.feature_contributions(feature_set.values)
+)
+
+horizon_model = PurchaseHorizonPredictor().fit(
+    train_features, purchase_or_censor_days, purchase_observed
+)
+horizon_prediction = horizon_model.predict([feature_set.values])[0]
+horizon_explanation = HorizonExplainer().explain(
+    horizon_prediction,
+    evidence,
+    horizon_model.feature_contributions(feature_set.values),
+)
+```
+
+For graph-derived predictors, pass numeric signals and the IDs of observed graph
+records that support them to `extract_temporal_features` using `graph_signals`
+and `graph_evidence_ids`. Supported signal names are
+`structural_similarity_to_converted_accounts`,
+`shared_converted_neighbors`, and
+`semantic_similarity_to_converted_accounts`. The module does not infer a
+converted-account cohort: those values must come from historical outcome labels
+and ExE-LLM graph/embedding calculations, and cited IDs must resolve to
+observed `InteractionEvent` records.
+
+For horizon modeling, fit `PurchaseHorizonPredictor` with account features,
+elapsed days to purchase (or censoring), and an `event_observed` boolean. Its
+output includes cumulative purchase probability at each configured interval,
+the model-derived interval with the largest probability mass, and residual
+probability beyond the final interval.
+
+These are reusable model components, not a pre-trained sales application:
+the repository contains no CRM event schema, account-level purchase labels,
+calibration cohort, or training data for commercial outcomes. Integrators must
+map their source events to the normalized categories and fit/evaluate both
+models on historical data before presenting probabilities. Numeric timestamps
+are interpreted as days on a shared timeline; ISO timestamps are also
+supported. No performance or calibration claim is made without that data.
 
 ------
 
